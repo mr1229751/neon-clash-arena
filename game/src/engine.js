@@ -15,6 +15,7 @@ function makeFighter(def, x, facing) {
     health: MAX_HEALTH, meter: 30, wins: 0,
     state: 'idle', stateT: 0, move: null, hasHit: false,
     blocking: false, onGround: true, flash: 0, dashT: 0,
+    damageDealt: 0,
   };
 }
 
@@ -30,6 +31,8 @@ export class Match {
     this.timer = ROUND_TIME;
     this.hitstop = 0;
     this.winner = null;
+    this.draw = false;
+    this.matchWinner = null;
     this.lastHit = null;
   }
 
@@ -45,6 +48,7 @@ export class Match {
     this.phase = PHASE.INTRO;
     this.phaseT = 0;
     this.winner = null;
+    this.draw = false;
   }
 
   startAttack(f, kind) {
@@ -55,9 +59,9 @@ export class Match {
       move.name = f.def.specialName;
       sfx.special();
       if (f.def.specialKind === 'projectile') {
-        this.projectiles.push({ x: f.x + f.facing * 40, y: f.y - 84, vx: f.facing * 430, owner: f, damage: move.damage, kind: 'ember', life: 1.6 });
+        this.projectiles.push({ x: f.x + f.facing * 40, y: f.y - f.def.height + 44, vx: f.facing * 430, owner: f, damage: move.damage, kind: 'ember', life: 1.6 });
       } else if (f.def.specialKind === 'arcbolt') {
-        this.projectiles.push({ x: f.x + f.facing * 30, y: f.y - 130, vx: f.facing * 300, vy: -260, owner: f, damage: move.damage, kind: 'arc', life: 1.6 });
+        this.projectiles.push({ x: f.x + f.facing * 30, y: f.y - f.def.height + 16, vx: f.facing * 300, vy: -260, owner: f, damage: move.damage, kind: 'arc', life: 1.6 });
       } else if (f.def.specialKind === 'dash') {
         f.dashT = 0.22;
       }
@@ -109,7 +113,8 @@ export class Match {
     if (f.state !== 'attack' || !m) return null;
     if (f.stateT < m.startup || f.stateT > m.startup + m.active) return null;
     const reach = f.def.specialKind === 'shockwave' && m.kind === 'special' ? 120 : m.reach + f.def.width / 2;
-    return { x1: f.facing > 0 ? f.x : f.x - reach, x2: f.facing > 0 ? f.x + reach : f.x, y1: f.y - 96 - m.height / 2, y2: f.y - 96 + m.height / 2 };
+    const strikeY = f.y - f.def.height + 44;
+    return { x1: f.facing > 0 ? f.x : f.x - reach, x2: f.facing > 0 ? f.x + reach : f.x, y1: strikeY - m.height / 2, y2: strikeY + m.height / 2 };
   }
 
   bodyBox(f) {
@@ -130,6 +135,7 @@ export class Match {
       sfx.block();
     } else {
       defender.health = Math.max(0, defender.health - move.damage);
+      if (typeof attacker.damageDealt === 'number') attacker.damageDealt += move.damage;
       defender.state = 'hit'; defender.stateT = 0; defender.flash = 1;
       defender.vx = attacker.facing * move.push;
       if (move.kind === 'heavy') { defender.vy = -260; defender.onGround = false; }
@@ -150,8 +156,15 @@ export class Match {
     }
     if (this.phase === PHASE.ROUND_END) {
       if (this.phaseT > 2.2) {
-        if (this.a.wins >= ROUNDS_TO_WIN || this.b.wins >= ROUNDS_TO_WIN) { this.phase = PHASE.MATCH_END; this.phaseT = 0; }
-        else { this.round += 1; this.resetRound(); }
+        if (this.a.wins >= ROUNDS_TO_WIN || this.b.wins >= ROUNDS_TO_WIN) {
+          this.phase = PHASE.MATCH_END;
+          this.phaseT = 0;
+          // Match winner: round wins first, then total damage dealt as the
+          // tie-break for double-score draws, so a winner always exists.
+          this.matchWinner = this.a.wins !== this.b.wins
+            ? (this.a.wins > this.b.wins ? this.a : this.b)
+            : (this.a.damageDealt >= this.b.damageDealt ? this.a : this.b);
+        } else { this.round += 1; this.resetRound(); }
       }
       return;
     }
@@ -185,8 +198,10 @@ export class Match {
         const fake = { hasHit: false, facing: Math.sign(p.vx), def: p.owner.def, meter: 0 };
         const move = { name: p.owner.def.specialName, kind: 'special', damage: p.damage, push: 220 };
         const saved = foe.meter;
+        const hpBefore = foe.health;
         this.resolveHit(fake, foe, move, p.x, p.y);
         if (!fake.hasHit) foe.meter = saved;
+        else p.owner.damageDealt += hpBefore - foe.health;
         p.life = 0;
       }
     }
@@ -195,8 +210,15 @@ export class Match {
     if (this.a.health <= 0 || this.b.health <= 0 || this.timer <= 0) {
       this.phase = PHASE.ROUND_END;
       this.phaseT = 0;
-      if (this.a.health === this.b.health) this.winner = null;
-      else {
+      if (this.a.health === this.b.health) {
+        // Drawn round (time-out tie or double K.O.): BOTH fighters score.
+        // Without this a passive or perfectly mirrored match could replay
+        // drawn rounds forever and never reach a match end.
+        this.winner = null;
+        this.draw = true;
+        this.a.wins += 1;
+        this.b.wins += 1;
+      } else {
         this.winner = this.a.health > this.b.health ? this.a : this.b;
         this.winner.wins += 1;
       }

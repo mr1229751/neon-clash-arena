@@ -24,8 +24,8 @@ export function stageShot(name) {
   const match = new Match(ROSTER[0], ROSTER[3], effects);
   const brain = new CpuBrain();
   const cpu = (t, m) => brain.think(m.b, m.a, STEP);
-  const chase = (t, m) => ({ ...IDLE, right: m.a.x < m.b.x - 90, light: t > 2.2 && t < 2.3, heavy: t > 3.1 && t < 3.2 });
   if (name === 'victory') {
+    const chase = (t, m) => ({ ...IDLE, right: m.a.x < m.b.x - 90, light: t > 2.2 && t < 2.3, heavy: t > 3.1 && t < 3.2 });
     run(match, 26, chase, cpu);
     if (match.phase !== PHASE.MATCH_END) {
       // Guarantee a finished match for the victory scene.
@@ -33,17 +33,29 @@ export function stageShot(name) {
       run(match, 4, chase, cpu);
       match.a.wins = 2;
       match.phase = PHASE.MATCH_END;
+      match.matchWinner = match.a;
     }
+    // Stage the celebration apart so winner and loser read cleanly.
+    match.a.x = 330; match.a.y = 452; match.a.state = 'idle'; match.a.facing = 1; match.a.flash = 0;
+    match.b.x = 640; match.b.y = 452; match.b.state = 'idle'; match.b.facing = -1; match.b.flash = 0;
     return { screen: 'fight', match, mode: 'versus' };
   }
   if (name === 'special') {
-    run(match, 2.0, (t) => ({ ...IDLE, right: t < 0.8 }), cpu);
+    // Blaze steps in, charges Ember Shot, and the frame catches the fireball
+    // mid-flight — a third of the way across the gap, tail streaming —
+    // while Nova stands her ground at the far side.
+    run(match, 1.5, () => IDLE, () => IDLE);
+    run(match, 0.32, (t) => ({ ...IDLE, right: t < 0.3 }), () => IDLE);
     match.a.meter = 100;
     match.step(STEP, { ...IDLE, special: true }, IDLE);
-    run(match, 0.42, () => IDLE, () => IDLE);
+    run(match, 0.24, () => IDLE, () => IDLE);
     return { screen: 'fight', match, mode: 'versus' };
   }
-  // Default: mid-fight action, both fighters in range, a heavy connecting.
-  run(match, 3.4, chase, cpu);
+  // Default: mid-fight action. Both fighters close to striking distance and
+  // the run ends a beat after Blaze's heavy connects — arm extended, glove
+  // on target, sparks and the damage number still in the air.
+  const approach = (t, m) => ({ ...IDLE, right: m.a.x < m.b.x - 140, heavy: m.b.x - m.a.x <= 146 && m.a.state === 'idle' });
+  const meet = (t, m) => ({ ...IDLE, left: m.b.x > m.a.x + 140 });
+  run(match, 2.08, approach, meet);
   return { screen: 'fight', match, mode: 'versus' };
 }

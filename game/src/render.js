@@ -15,13 +15,34 @@ function text(ctx, value, x, y, size, color, align = 'center', weight = 'bold') 
   ctx.fillText(value, x, y);
 }
 
-export function drawStage(ctx, t) {
+function shade(hex, f) {
+  const n = parseInt(hex.slice(1), 16);
+  const r = Math.min(255, Math.round(((n >> 16) & 255) * f));
+  const g = Math.min(255, Math.round(((n >> 8) & 255) * f));
+  const b = Math.min(255, Math.round((n & 255) * f));
+  return `rgb(${r},${g},${b})`;
+}
+
+export function drawStage(ctx, t, opts = {}) {
   const sky = ctx.createLinearGradient(0, 0, 0, VIEW.height);
   sky.addColorStop(0, '#171233');
   sky.addColorStop(0.62, '#3a1c54');
   sky.addColorStop(1, '#120d24');
   ctx.fillStyle = sky;
   ctx.fillRect(0, 0, VIEW.width, VIEW.height);
+  // Stars and a moon: a night sky with depth, deterministic positions.
+  ctx.fillStyle = 'rgba(255,255,255,0.55)';
+  for (let i = 0; i < 64; i += 1) {
+    const sx = (i * 149 + 37) % VIEW.width;
+    const sy = (i * 83 + 19) % 250;
+    if ((i * 31) % 5 !== 0) ctx.fillRect(sx, sy, 2, 2);
+  }
+  ctx.fillStyle = '#f4ead2';
+  ctx.beginPath(); ctx.arc(118, 158, 19, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = 'rgba(244,234,210,0.16)';
+  ctx.beginPath(); ctx.arc(118, 158, 30, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#241a44';
+  ctx.beginPath(); ctx.arc(127, 151, 16, 0, Math.PI * 2); ctx.fill();
   // Skyline silhouettes with lit windows: the stage never fights the sprites.
   ctx.fillStyle = '#241a44';
   const towers = [[0, 150, 90], [110, 110, 70], [200, 180, 100], [330, 130, 80], [430, 170, 90], [540, 120, 70], [640, 185, 100], [760, 140, 80], [860, 165, 100]];
@@ -33,56 +54,130 @@ export function drawStage(ctx, t) {
       if ((i * 7 + wy * 3 + wx) % 3 === 0) ctx.fillRect(x + 10 + wx * (w / 3), FLOOR_Y - h - 40 + wy * 26, 9, 12);
     }
   }
-  // Neon sign glow behind the arena.
-  ctx.globalAlpha = 0.5 + Math.sin(t * 2.2) * 0.08;
-  text(ctx, 'NEON CLASH', 480, 120, 44, '#ff4fd8');
-  ctx.globalAlpha = 1;
-  // Rooftop floor with a glowing centre line.
+  // Rooftop props at the edges: a water tower, an antenna with a blinking
+  // beacon, vents — set dressing that stays clear of the fighting line.
+  ctx.fillStyle = '#1b1436';
+  ctx.fillRect(52, FLOOR_Y - 118, 64, 62);
+  ctx.fillRect(46, FLOOR_Y - 126, 76, 10);
+  ctx.fillRect(60, FLOOR_Y - 56, 10, 56);
+  ctx.fillRect(98, FLOOR_Y - 56, 10, 56);
+  ctx.fillRect(884, FLOOR_Y - 150, 5, 150);
+  ctx.fillRect(862, FLOOR_Y - 128, 49, 4);
+  ctx.fillRect(870, FLOOR_Y - 106, 33, 4);
+  if (Math.sin(t * 2.6) > 0.2) {
+    ctx.fillStyle = '#ff4040';
+    ctx.beginPath(); ctx.arc(886, FLOOR_Y - 154, 4, 0, Math.PI * 2); ctx.fill();
+  }
+  ctx.fillStyle = '#1b1436';
+  ctx.fillRect(150, FLOOR_Y - 26, 54, 26);
+  ctx.fillRect(772, FLOOR_Y - 20, 44, 20);
+  // The neon sign belongs to the fight screen only, hung low in the sky gap
+  // where it can never collide with the HUD, menus or screen titles.
+  if (opts.sign) {
+    ctx.globalAlpha = 0.30 + Math.sin(t * 2.2) * 0.05;
+    text(ctx, 'NEON CLASH', 480, 182, 38, '#ff4fd8');
+    ctx.globalAlpha = 1;
+  }
+  // Rooftop floor with a glowing centre line and panel seams.
   ctx.fillStyle = '#1d1836';
   ctx.fillRect(0, FLOOR_Y, VIEW.width, VIEW.height - FLOOR_Y);
   ctx.fillStyle = '#ff4fd8';
   ctx.fillRect(0, FLOOR_Y, VIEW.width, 4);
+  ctx.fillStyle = 'rgba(120,220,255,0.20)';
+  for (let x = 78; x < VIEW.width; x += 118) ctx.fillRect(x, FLOOR_Y + 12, 3, VIEW.height - FLOOR_Y - 20);
   ctx.fillStyle = 'rgba(120,220,255,0.25)';
   ctx.fillRect(430, FLOOR_Y + 34, 100, 5);
 }
 
-export function drawFighter(ctx, f, t) {
+export function drawFighter(ctx, f, t, opts = {}) {
   const d = f.def;
   const bob = f.state === 'idle' && f.onGround ? Math.sin(t * 6 + f.x) * 2 : 0;
   const top = f.y - d.height + bob;
   const flash = f.flash > 0.4;
   const body = flash ? '#ffffff' : d.body;
+  const darkBody = flash ? '#e8e8e8' : shade(d.body, 0.62);
   ctx.save();
   ctx.translate(f.x, 0);
+  if (opts.rotate) { ctx.translate(0, f.y); ctx.rotate(opts.rotate); ctx.translate(0, -f.y); }
   ctx.scale(f.facing, 1);
-  // Legs.
+  // Ground shadow: grounds the sprite on the rooftop.
+  if (!opts.rotate) {
+    const air = Math.max(0, FLOOR_Y - f.y);
+    ctx.fillStyle = `rgba(0,0,0,${Math.max(0.12, 0.34 - air / 500)})`;
+    ctx.beginPath();
+    ctx.ellipse(0, FLOOR_Y + 8, d.width * (0.72 - Math.min(0.25, air / 600)), 7, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  const legTop = top + d.height - 42;
+  const stride = f.state === 'idle' && (Math.abs(f.vx) > 20) ? Math.sin(t * 14) * 10 : 0;
+  // Legs with boots.
   ctx.fillStyle = d.dark;
-  const stride = f.state === 'idle' && (Math.abs(f.vx) > 20) ? Math.sin(t * 14) * 9 : 0;
-  ctx.fillRect(-d.width / 2 + 4 + stride, top + d.height - 34, 13, 34 - bob);
-  ctx.fillRect(d.width / 2 - 17 - stride, top + d.height - 34, 13, 34 - bob);
-  // Torso.
+  ctx.fillRect(-d.width / 2 + 5 + stride, legTop, 15, 42 - bob);
+  ctx.fillRect(d.width / 2 - 20 - stride, legTop, 15, 42 - bob);
+  ctx.fillStyle = shade(d.dark, 0.55);
+  ctx.fillRect(-d.width / 2 + 3 + stride, top + d.height - 9, 19, 9);
+  ctx.fillRect(d.width / 2 - 22 - stride, top + d.height - 9, 19, 9);
+  // Torso: shaded base, outline, belt and a trim chest emblem.
   ctx.fillStyle = body;
-  ctx.fillRect(-d.width / 2, top + 34, d.width, d.height - 68);
+  ctx.fillRect(-d.width / 2, top + 40, d.width, d.height - 82);
+  ctx.fillStyle = darkBody;
+  ctx.fillRect(-d.width / 2, top + d.height - 56, d.width, 14);
+  ctx.strokeStyle = 'rgba(5,3,14,0.55)';
+  ctx.lineWidth = 2;
+  ctx.strokeRect(-d.width / 2, top + 40, d.width, d.height - 82);
   ctx.fillStyle = d.trim;
-  ctx.fillRect(-d.width / 2, top + 52, d.width, 8);
-  // Head with a coloured headband: silhouette cue per fighter.
+  ctx.fillRect(-d.width / 2, top + 62, d.width, 7);
+  ctx.save();
+  ctx.translate(0, top + 50);
+  ctx.rotate(Math.PI / 4);
+  ctx.fillRect(-6, -6, 12, 12);
+  ctx.restore();
+  // Head: hair cap, face, headband and an eye visor line.
+  ctx.fillStyle = d.dark;
+  ctx.fillRect(-15, top, 30, 10);
   ctx.fillStyle = d.skin;
-  ctx.fillRect(-13, top + 4, 26, 28);
+  ctx.fillRect(-14, top + 8, 28, 26);
   ctx.fillStyle = d.trim;
-  ctx.fillRect(-14, top + 8, 28, 7);
-  // Arms: pose follows state so hits and blocks read at a glance.
-  ctx.fillStyle = body;
-  if (f.blocking || f.state === 'blockstun') {
-    ctx.fillStyle = '#bfe9ff';
-    ctx.fillRect(d.width / 2 - 2, top + 30, 10, 52);
+  ctx.fillRect(-15, top + 12, 30, 7);
+  ctx.fillStyle = 'rgba(8,6,18,0.85)';
+  ctx.fillRect(2, top + 23, 11, 4);
+  // Arms: pose follows state so hits, blocks and wins read at a glance.
+  if (opts.pose === 'win') {
     ctx.fillStyle = body;
-    ctx.fillRect(d.width / 2 - 12, top + 40, 12, 30);
+    ctx.fillRect(-d.width / 2 - 8, top - 16, 13, 44);
+    ctx.fillRect(d.width / 2 - 5, top - 16, 13, 44);
+    ctx.fillStyle = d.trim;
+    ctx.beginPath(); ctx.arc(-d.width / 2 - 2, top - 18, 8, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.arc(d.width / 2 + 2, top - 18, 8, 0, Math.PI * 2); ctx.fill();
+  } else if (f.blocking || f.state === 'blockstun') {
+    // A translucent guard shield in front of the body.
+    ctx.fillStyle = 'rgba(160,225,255,0.30)';
+    ctx.fillRect(d.width / 2 + 2, top + 28, 16, d.height - 62);
+    ctx.strokeStyle = '#bfe9ff';
+    ctx.lineWidth = 3;
+    ctx.strokeRect(d.width / 2 + 2, top + 28, 16, d.height - 62);
+    ctx.fillStyle = body;
+    ctx.fillRect(d.width / 2 - 12, top + 48, 14, 32);
   } else if (f.state === 'attack' && f.move) {
     const m = f.move;
     const reach = f.move.kind === 'heavy' ? m.reach : m.reach * 0.92;
     const extended = f.stateT >= m.startup && f.stateT <= m.startup + m.active + 0.05;
     const len = extended ? reach : reach * 0.35;
-    ctx.fillRect(d.width / 2 - 4, top + (m.kind === 'heavy' ? 58 : 42), len, 13);
+    const armY = top + (m.kind === 'heavy' ? 66 : 50);
+    ctx.fillStyle = darkBody;
+    ctx.fillRect(-d.width / 2 - 12, top + 54, 18, 11);
+    ctx.fillStyle = body;
+    ctx.fillRect(d.width / 2 - 4, armY, len, 14);
+    // The striking fist: a trim-coloured glove at the end of the arm.
+    ctx.fillStyle = d.trim;
+    ctx.beginPath(); ctx.arc(d.width / 2 - 4 + len, armY + 7, extended ? 10 : 8, 0, Math.PI * 2); ctx.fill();
+    if (extended && m.kind === 'heavy') {
+      ctx.strokeStyle = 'rgba(255,255,255,0.35)';
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.arc(d.width / 2, armY + 8, reach * 0.8, -0.7, 0.45);
+      ctx.stroke();
+    }
     if (extended && m.kind === 'special' && d.specialKind === 'shockwave') {
       ctx.strokeStyle = d.trim;
       ctx.lineWidth = 5;
@@ -91,8 +186,13 @@ export function drawFighter(ctx, f, t) {
       ctx.stroke();
     }
   } else {
-    ctx.fillRect(d.width / 2 - 6, top + 44, 22, 11);
-    ctx.fillRect(-d.width / 2 - 14, top + 48, 20, 11);
+    // Guard stance: front fist up, rear fist at the hip.
+    ctx.fillStyle = body;
+    ctx.fillRect(d.width / 2 - 6, top + 50, 24, 12);
+    ctx.fillRect(-d.width / 2 - 14, top + 58, 20, 11);
+    ctx.fillStyle = d.trim;
+    ctx.beginPath(); ctx.arc(d.width / 2 + 16, top + 56, 8, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.arc(-d.width / 2 - 6, top + 63, 7, 0, Math.PI * 2); ctx.fill();
   }
   ctx.restore();
   if (f.state === 'hit') {
@@ -113,17 +213,26 @@ function bar(ctx, x, y, w, frac, color, back) {
 
 export function drawHud(ctx, match) {
   const { a, b } = match;
-  text(ctx, a.def.name, 36, 30, 20, '#ffffff', 'left');
-  text(ctx, b.def.name, 924, 30, 20, '#ffffff', 'right');
+  // Name plates tinted with each fighter's own colour.
+  ctx.fillStyle = shade(a.def.body, 0.5);
+  ctx.fillRect(30, 8, 150, 26);
+  ctx.fillStyle = shade(b.def.body, 0.5);
+  ctx.fillRect(780, 8, 150, 26);
+  text(ctx, a.def.name, 40, 29, 19, '#ffffff', 'left');
+  text(ctx, b.def.name, 920, 29, 19, '#ffffff', 'right');
   bar(ctx, 36, 40, 380, a.health / MAX_HEALTH, a.health > 30 ? '#3ddc5a' : '#ff4040', '#3a0f1e');
   bar(ctx, 544, 40, 380, b.health / MAX_HEALTH, b.health > 30 ? '#3ddc5a' : '#ff4040', '#3a0f1e');
-  // Meter bars under health: specials cost 25.
+  // Meter bars under health: specials cost 25, ticks mark each charge.
   ctx.fillStyle = '#101c3f';
   ctx.fillRect(36, 66, 240, 10);
   ctx.fillRect(684, 66, 240, 10);
   ctx.fillStyle = '#39c2ff';
   ctx.fillRect(36, 66, 240 * (a.meter / MAX_METER), 10);
   ctx.fillRect(684, 66, 240 * (b.meter / MAX_METER), 10);
+  ctx.fillStyle = 'rgba(255,255,255,0.5)';
+  for (const base of [36, 684]) for (let i = 1; i < 4; i += 1) ctx.fillRect(base + i * 60, 66, 2, 10);
+  if (a.meter >= 25) text(ctx, 'SPECIAL READY', 284, 93, 13, '#7dffce', 'right');
+  if (b.meter >= 25) text(ctx, 'SPECIAL READY', 676, 93, 13, '#7dffce', 'left');
   // Round timer and pips.
   ctx.fillStyle = '#0b0820';
   ctx.fillRect(448, 26, 64, 48);
@@ -136,12 +245,21 @@ export function drawHud(ctx, match) {
   }
   text(ctx, `ROUND ${match.round}`, 480, 100, 15, '#cfc4ff');
   if (match.lastHit && match.phase === PHASE.FIGHT) {
-    text(ctx, `${match.lastHit.by}: ${match.lastHit.move}${match.lastHit.blocked ? ' — BLOCKED' : ''}`, 480, 132, 15, '#ffd9a8');
+    text(ctx, `${match.lastHit.by}: ${match.lastHit.move}${match.lastHit.blocked ? ' — BLOCKED' : ''}`, 480, 128, 15, '#ffd9a8');
   }
 }
 
 export function drawProjectiles(ctx, match) {
   for (const p of match.projectiles) {
+    // A trailing tail so a projectile in flight reads as motion, not a dot.
+    const tail = p.vx > 0 ? -1 : 1;
+    ctx.fillStyle = p.kind === 'ember' ? 'rgba(255,122,40,0.35)' : 'rgba(125,255,206,0.35)';
+    ctx.beginPath();
+    ctx.moveTo(p.x + tail * 10, p.y - 6);
+    ctx.lineTo(p.x + tail * 44, p.y);
+    ctx.lineTo(p.x + tail * 10, p.y + 6);
+    ctx.closePath();
+    ctx.fill();
     ctx.fillStyle = p.kind === 'ember' ? '#ff9a3c' : '#7dffce';
     ctx.beginPath();
     ctx.arc(p.x, p.y, p.kind === 'ember' ? 13 : 10, 0, Math.PI * 2);
@@ -158,12 +276,17 @@ export function drawBanner(ctx, match) {
     text(ctx, `ROUND ${match.round}`, 480, 250, 64, '#ffffff');
     if (match.phaseT > 0.8) text(ctx, 'FIGHT!', 480, 320, 54, '#ffe14d');
   } else if (match.phase === PHASE.ROUND_END) {
-    text(ctx, match.winner ? 'K.O.!' : 'TIME!', 480, 240, 72, '#ff4040');
-    if (match.winner) text(ctx, `${match.winner.def.name} TAKES THE ROUND`, 480, 300, 28, '#ffffff');
+    if (match.draw) {
+      text(ctx, 'DRAW!', 480, 240, 72, '#ffe14d');
+      text(ctx, 'BOTH FIGHTERS SCORE THE ROUND', 480, 300, 26, '#ffffff');
+    } else {
+      text(ctx, match.winner ? 'K.O.!' : 'TIME!', 480, 240, 72, '#ff4040');
+      if (match.winner) text(ctx, `${match.winner.def.name} TAKES THE ROUND`, 480, 300, 28, '#ffffff');
+    }
   }
 }
 
-export function drawTitle(ctx, t, mode) {
+export function drawTitle(ctx, t, mode, record) {
   drawStage(ctx, t);
   ctx.fillStyle = 'rgba(8,6,20,0.55)';
   ctx.fillRect(0, 0, VIEW.width, VIEW.height);
@@ -174,6 +297,9 @@ export function drawTitle(ctx, t, mode) {
   text(ctx, 'P1  A/D move · W jump · S block · F jab · G heavy · H special', 480, 356, 17, '#9fe8ff', 'center', 'normal');
   text(ctx, 'P2  Arrows move/jump · Down block · K jab · L heavy · ; special', 480, 384, 17, '#ffb3d9', 'center', 'normal');
   text(ctx, 'Block stops damage · specials cost 25 meter · first to 2 rounds wins', 480, 424, 16, '#cfc4ff', 'center', 'normal');
+  if (record && record.matches > 0) {
+    text(ctx, `ROOFTOP RECORD — P1 ${record.p1} · P2 ${record.p2} · ${record.matches} matches played`, 480, 458, 15, '#7dffce', 'center', 'normal');
+  }
   text(ctx, `M: sound ${soundOn() ? 'ON' : 'OFF'}`, 480, 492, 15, '#8f86b8', 'center', 'normal');
 }
 
@@ -189,27 +315,39 @@ export function drawSelect(ctx, t, selA, selB, mode) {
     ctx.fillRect(x - 78, 140, 156, 218);
     if (selA === i) { ctx.strokeStyle = '#39c2ff'; ctx.lineWidth = 5; ctx.strokeRect(x - 78, 140, 156, 218); }
     if (selB === i) { ctx.strokeStyle = '#ff4fd8'; ctx.lineWidth = 5; ctx.strokeRect(x - 70, 148, 140, 202); }
-    const fake = { def: d, x, y: 300, vx: 0, vy: 0, facing: 1, state: 'idle', stateT: 0, move: null, blocking: false, onGround: true, flash: 0 };
+    const fake = { def: d, x, y: 344, vx: 0, vy: 0, facing: 1, state: 'idle', stateT: 0, move: null, blocking: false, onGround: true, flash: 0 };
     drawFighter(ctx, fake, t + i);
     text(ctx, d.name, x, 388, 22, d.body === '#ff5a3c' ? '#ffb59f' : '#ffffff');
     text(ctx, d.title, x, 410, 12, '#cfc4ff', 'center', 'normal');
   });
   const a = ROSTER[selA];
   const b = ROSTER[selB];
-  text(ctx, `P1: ${a.name} — ${a.blurb}`, 480, 452, 16, '#9fe8ff', 'center', 'normal');
-  text(ctx, `P2: ${b.name} — ${b.blurb}`, 480, 478, 16, '#ffb3d9', 'center', 'normal');
+  text(ctx, `P1: ${a.name} — ${a.blurb}`, 480, 440, 16, '#9fe8ff', 'center', 'normal');
+  text(ctx, `P2: ${b.name} — ${b.blurb}`, 480, 470, 16, '#ffb3d9', 'center', 'normal');
   text(ctx, 'ENTER: FIGHT!', 480, 516, 18, '#ffe14d');
 }
 
 export function drawVictory(ctx, t, match, mode) {
   drawStage(ctx, t);
-  drawFighter(ctx, match.a, t);
-  drawFighter(ctx, match.b, t);
   ctx.fillStyle = 'rgba(8,6,20,0.6)';
-  ctx.fillRect(0, 130, VIEW.width, 240);
-  const w = match.a.wins > match.b.wins ? match.a : match.b;
-  text(ctx, `${w.def.name} WINS THE MATCH!`, 480, 226, 48, '#ffe14d');
-  text(ctx, `${match.a.def.name} ${match.a.wins} — ${match.b.wins} ${match.b.def.name}`, 480, 276, 26, '#ffffff');
-  text(ctx, mode === 'cpu' ? 'You fought the CPU on the neon rooftop.' : 'A local-versus classic on one keyboard.', 480, 312, 16, '#cfc4ff', 'center', 'normal');
-  text(ctx, 'R: REMATCH      ENTER: back to character select', 480, 352, 19, '#9fe8ff');
+  ctx.fillRect(0, 84, VIEW.width, 228);
+  const w = match.matchWinner || (match.a.wins > match.b.wins ? match.a : match.b);
+  const loser = w === match.a ? match.b : match.a;
+  text(ctx, `${w.def.name} WINS THE MATCH!`, 480, 160, 48, '#ffe14d');
+  text(ctx, `${match.a.def.name} ${match.a.wins} — ${match.b.wins} ${match.b.def.name}`, 480, 212, 26, '#ffffff');
+  text(ctx, mode === 'cpu' ? 'You fought the CPU on the neon rooftop.' : 'A local-versus classic on one keyboard.', 480, 248, 16, '#cfc4ff', 'center', 'normal');
+  text(ctx, 'R: REMATCH      ENTER: back to character select', 480, 284, 19, '#9fe8ff');
+  // Below the panel: the winner celebrates with both fists up while the
+  // loser lies flat on the rooftop — the result reads without any text.
+  drawFighter(ctx, w, t, { pose: 'win' });
+  drawFighter(ctx, loser, t, { rotate: loser === match.a ? -1.5 : 1.5 });
+  ctx.fillStyle = '#ffe14d';
+  const lx = loser.x + (loser === match.a ? -loser.def.height * 0.82 : loser.def.height * 0.82);
+  for (const [dx, dy, s] of [[-16, -30, 5], [4, -42, 6], [22, -28, 5]]) {
+    ctx.save();
+    ctx.translate(lx + dx, FLOOR_Y + dy);
+    ctx.rotate(0.6);
+    ctx.fillRect(-s / 2, -s / 2, s, s);
+    ctx.restore();
+  }
 }
